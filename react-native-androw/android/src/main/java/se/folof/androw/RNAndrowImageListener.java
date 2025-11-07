@@ -25,17 +25,34 @@ public class RNAndrowImageListener implements EventDispatcherListener {
     private List<RNAndrowLayout> viewsToFadeIn = new ArrayList<RNAndrowLayout>();
     private ReactContext reactContext;
     private EventDispatcher eventDispatcher;
+    private boolean isListenerRegistered = false;
 
     private CountDownTimer fadeTimer;
 
     public RNAndrowImageListener(ReactContext reactContext) {
         this.reactContext = reactContext;
+    }
 
-        this.eventDispatcher = reactContext.getNativeModule(UIManagerModule.class).getEventDispatcher();
-        this.eventDispatcher.addListener(this);
+    private void ensureEventDispatcherInitialized() {
+        if (this.eventDispatcher == null && this.reactContext != null) {
+            try {
+                UIManagerModule uiManager = this.reactContext.getNativeModule(UIManagerModule.class);
+                if (uiManager != null) {
+                    this.eventDispatcher = uiManager.getEventDispatcher();
+                    if (this.eventDispatcher != null && !isListenerRegistered) {
+                        this.eventDispatcher.addListener(this);
+                        isListenerRegistered = true;
+                    }
+                }
+            } catch (Exception e) {
+                // UIManager not ready yet, will retry on next call
+            }
+        }
     }
 
     public void onAddView(RNAndrowLayout parent, View child){
+        ensureEventDispatcherInitialized();
+        
         if(child instanceof ReactImageView){
             ((ReactImageView)child).setShouldNotifyLoadEvents(true);
             this.imageIds.put(child.getId(), parent);
@@ -49,6 +66,8 @@ public class RNAndrowImageListener implements EventDispatcherListener {
 
     @Override
     public void onEventDispatch(final Event event) {
+        ensureEventDispatcherInitialized();
+        
         // Events can be dispatched from any thread so we have to make sure handleEvent is run from the
         // UI thread.
 
@@ -95,6 +114,10 @@ public class RNAndrowImageListener implements EventDispatcherListener {
     }
 
     public void tearDown(){
-        this.eventDispatcher.removeListener(this);
+        if (this.eventDispatcher != null && isListenerRegistered) {
+            this.eventDispatcher.removeListener(this);
+            isListenerRegistered = false;
+        }
+        this.eventDispatcher = null;
     }
 }
